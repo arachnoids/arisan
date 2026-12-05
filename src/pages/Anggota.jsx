@@ -58,14 +58,29 @@ export function MemberGroup({ uid }) {
   if (!data) return <Loading error={error} />
   const { group, round, payments } = data
   const mine = payments.find((p) => p.user_id === uid)
+  const daysLeft = Math.ceil((new Date(round.due_date + 'T23:59:59') - new Date()) / 86400000)
+  const autoAlert = mine?.status !== 'lunas' && (round.reminder_sent_at || daysLeft <= 2)
+
   return (
     <Page title="Periode Arisan Berjalan">
       <h1>{group.name}</h1>
       <p>Periode ke-{round.number}{group.ended && ' · Arisan selesai'}</p>
-      {mine?.status === 'ditolak' && <p className="error">Bukti pembayaran ditolak. Silakan bayar ulang.</p>}
-      {round.reminder_sent_at && mine?.status !== 'lunas' && (
+      {mine?.status === 'ditolak' && (
+        <p className="error">
+          Bukti pembayaran ditolak{mine.rejection_note ? `: "${mine.rejection_note}"` : '.'} Silakan bayar ulang.
+        </p>
+      )}
+      {autoAlert && (
         <Card dark>
-          <h2>Pengingat tagihan</h2>
+          <h2>
+            {daysLeft < 0
+              ? `Tagihan terlambat ${Math.abs(daysLeft)} hari`
+              : daysLeft === 0
+                ? 'Pengingat: jatuh tempo hari ini'
+                : daysLeft <= 2
+                  ? `Pengingat otomatis (H-${daysLeft})`
+                  : 'Pengingat tagihan'}
+          </h2>
           <p>{rupiah(group.amount)} · jatuh tempo {tanggal(round.due_date)}</p>
         </Card>
       )}
@@ -112,6 +127,9 @@ export function Pay({ uid }) {
         <Row label="Jatuh tempo" value={tanggal(round.due_date)} />
       </Card>
       {mine && <p>Status: <span className={`badge ${mine.status}`}>{mine.status}</span></p>}
+      {mine?.status === 'ditolak' && mine.rejection_note && (
+        <p className="error">Alasan penolakan: {mine.rejection_note}</p>
+      )}
       {!locked && (
         <>
           <input type="file" accept="image/jpeg,image/png" onChange={(e) => setFile(e.target.files[0])} />
@@ -136,6 +154,8 @@ export function MyPayments({ uid }) {
         <Card key={p.id}>
           <Row label={`Periode ${p.rounds.number}`} value={<span className={`badge ${p.status}`}>{p.status}</span>} />
           <p>Dikirim {tanggal(p.created_at)}</p>
+          {p.reviewed_at && <p>Diverifikasi {tanggal(p.reviewed_at)}</p>}
+          {p.status === 'ditolak' && p.rejection_note && <p className="error">Catatan: {p.rejection_note}</p>}
         </Card>
       ))}
     </Page>
