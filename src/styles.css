@@ -60,6 +60,9 @@ form { display: flex; flex-direction: column; gap: 12px; }
 .attendance-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .attendance-row:last-of-type { border-bottom: 0; }
 .attendance-row > strong { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.draw-candidates { margin: 0; padding-left: 28px; }
+.draw-candidates li { padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.draw-candidates li:last-child { border-bottom: 0; }
 
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 input, select { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; font-family: inherit; color: var(--green); background: #fff; }
@@ -97,7 +100,11 @@ input:focus, select:focus { outline: 2px solid rgba(31, 68, 52, 0.18); border-co
 .proof { width: 100%; border-radius: 12px; border: 1px solid var(--line); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; }
 th, td { border: 1px solid var(--line); padding: 6px; text-align: left; }
-.wheel { width: 220px; height: 220px; margin: 12px auto; border-radius: 50%; background: conic-gradient(#26493a 0 60deg, #dbe5d6 0 120deg, #b9cbb2 0 180deg, #e9efe5 0 240deg, #a8bda0 0 300deg, #4f6f5c 0); }
+.wheel { position: relative; width: 220px; height: 220px; margin: 12px auto; border-radius: 50%; background: var(--green-soft); }
+.wheel-pointer { position: absolute; z-index: 3; top: -1px; left: 50%; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 13px solid var(--green); transform: translateX(-50%); }
+.wheel-label { position: absolute; z-index: 1; width: 60px; max-height: 28px; overflow: hidden; transform: translate(-50%, -50%); color: var(--green); text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; font-weight: 700; }
+.wheel-center { position: absolute; z-index: 2; top: 50%; left: 50%; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); border: 2px solid rgba(31, 68, 52, .16); border-radius: 50%; background: #fff; color: var(--green); font-size: 8px; font-weight: 700; }
+.draw-candidate-summary { overflow-wrap: anywhere; }
 .wheel.spin { animation: spin .6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media print { .noprint, .back { display: none; } .screen { max-width: none; } }
