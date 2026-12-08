@@ -36,7 +36,12 @@ export function useLoad(fn, deps) {
 
 export async function loadGroup(id) {
   const group = await must(supabase.from('groups').select('*').eq('id', id).single())
-  const members = await must(supabase.from('members').select('user_id, profiles(*)').eq('group_id', id).order('joined_at'))
+  const members = await must(
+  supabase.from('members')
+    .select('user_id, status, joined_at, profiles(*)')
+    .eq('group_id', id)
+    .order('joined_at')
+  )
   const rounds = await must(supabase.from('rounds').select('*').eq('group_id', id).order('number', { ascending: false }))
   const round = rounds[0]
   const payments = await must(supabase.from('payments').select('*').eq('round_id', round.id))

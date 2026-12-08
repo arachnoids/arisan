@@ -87,28 +87,92 @@ export function Manage() {
   )
 }
 
+
 export function Invite() {
-  const { data, error } = useGroup()
+  const { data, error, reload } = useGroup()
   const [copied, setCopied] = useState(false)
+  const [removing, setRemoving] = useState(null)
+
   if (!data) return <Loading error={error} />
+
   const link = `${location.origin}/join/${data.group.invite_code}`
+
+  async function removeMember(member) {
+    const confirmed = window.confirm(
+      `Yakin ingin mengeluarkan ${member.profiles.full_name} dari kelompok ini?`
+    )
+
+    if (!confirmed) return
+
+    try {
+      setRemoving(member.user_id)
+
+      await rpc('remove_member', {
+        p_group: data.group.id,
+        p_user: member.user_id,
+      })
+
+      await reload()
+      alert('Anggota berhasil dikeluarkan.')
+    } catch (e) {
+      alert(e.message)
+    } finally {
+      setRemoving(null)
+    }
+  }
+
+  const activeMembers = data.members.filter(
+    (m) => m.status === 'aktif'
+  )
+
   return (
     <Page title="Invite Anggota">
       <h1>Undang anggota</h1>
+
       <Card>
         <p className="link">{link}</p>
         <p>Kode: <b>{data.group.invite_code}</b></p>
       </Card>
-      <Action onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true) }}>
+
+      <Action onClick={async () => {
+        await navigator.clipboard.writeText(link)
+        setCopied(true)
+      }}>
         {copied ? 'Link tersalin' : 'Salin link undangan'}
       </Action>
-      <a className="btn outline" target="_blank" rel="noreferrer"
-        href={`https://wa.me/?text=${encodeURIComponent(`Gabung arisan ${data.group.name}: ${link}`)}`}>Bagikan via WhatsApp</a>
-      <h2>Anggota ({data.members.length})</h2>
-      {data.members.map((m) => <Card key={m.user_id}>{m.profiles.full_name}</Card>)}
+
+      <a
+        className="btn outline"
+        target="_blank"
+        rel="noreferrer"
+        href={`https://wa.me/?text=${encodeURIComponent(`Gabung arisan ${data.group.name}: ${link}`)}`}
+      >
+        Bagikan via WhatsApp
+      </a>
+
+      <h2>Anggota ({activeMembers.length})</h2>
+
+      {activeMembers.map((m) => (
+        <Card key={m.user_id}>
+          <p>{m.profiles.full_name}</p>
+
+          {m.user_id !== data.group.owner_id && (
+            <Action
+              outline
+              disabled={removing === m.user_id}
+              onClick={() => removeMember(m)}
+            >
+              {removing === m.user_id
+                ? 'Mengeluarkan...'
+                : 'Keluarkan anggota'}
+            </Action>
+          )}
+        </Card>
+      ))}
     </Page>
   )
 }
+
 
 export function Meeting() {
   const { id, data, error } = useGroup()

@@ -14,23 +14,43 @@ const statusLabel = (s) => (
 
 export function MemberHome({ uid, name }) {
   const nav = useNavigate()
-  const { data, error } = useLoad(() => must(supabase.from('members').select('groups(*)').eq('user_id', uid)), [uid])
+  const { data, error } = useLoad(
+    () => must(
+      supabase
+        .from('members')
+        .select('groups(*)')
+        .eq('user_id', uid)
+        .eq('status', 'aktif')
+    ),
+    [uid]
+  )
+
   if (!data) return <Loading error={error} />
+
   return (
     <Page title="Dashboard Anggota" back={false}>
       <h1>Halo, {name}.</h1>
       <h2>Kelompok arisan</h2>
+
       {data.map(({ groups: g }) => (
         <Link key={g.id} to={`/anggota/${g.id}`} className="card dark">
-          <h2>{g.name}</h2><p>Iuran {rupiah(g.amount)} · {g.period}</p>
+          <h2>{g.name}</h2>
+          <p>Iuran {rupiah(g.amount)} · {g.period}</p>
         </Link>
       ))}
-      <Form submit="Gunakan kode undangan" onSubmit={async ({ code }) => nav(`/join/${code.trim().split('/').pop()}`)}>
+
+      <Form
+        submit="Gunakan kode undangan"
+        onSubmit={async ({ code }) =>
+          nav(`/join/${code.trim().split('/').pop()}`)
+        }
+      >
         <Field label="Kode atau link undangan" name="code" />
       </Form>
     </Page>
   )
 }
+
 
 export function Join() {
   const { code } = useParams()
