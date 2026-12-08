@@ -47,6 +47,7 @@ language sql stable security definer set search_path = public as $$
   left join payments py on py.round_id = r.id and py.user_id = m.user_id
   where r.id = p_round
     and public.is_member(r.group_id)
+    and m.status = 'aktif'
     and coalesce(py.status, 'belum_bayar') <> 'lunas'
   order by pr.full_name
 $$;

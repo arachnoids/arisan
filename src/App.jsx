@@ -53,7 +53,7 @@ export default function App() {
       <Route path="/pengurus/baru" element={<GroupForm />} />
       <Route path="/pengurus/:id" element={<Manage />} />
       <Route path="/pengurus/:id/edit" element={<GroupForm />} />
-      <Route path="/pengurus/:id/undang" element={<Invite />} />
+      <Route path="/pengurus/:id/undang" element={<Invite uid={uid} />} />
       <Route path="/pengurus/:id/jadwal" element={<Meeting />} />
       <Route path="/pengurus/:id/reminder" element={<Reminder />} />
       <Route path="/pengurus/:id/pembayaran" element={<Payments />} />
