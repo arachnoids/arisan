@@ -523,6 +523,17 @@ export function Draw() {
   const memberIds = new Set(members.map((member) => member.user_id))
   const lunas = payments.filter((p) => memberIds.has(p.user_id) && p.status === 'lunas').length
   const winner = allMembers.find((m) => m.user_id === round.winner_id)?.profiles
+  const wheelColors = ['#285744', '#739276', '#dce8d7', '#abc3a5', '#edf2e8', '#91aa8d']
+  const segmentSize = candidates.length ? 360 / candidates.length : 360
+  const wheelStops = candidates.map((_, index) => {
+    const start = index * segmentSize
+    const end = (index + 1) * segmentSize
+    return `${wheelColors[index % wheelColors.length]} ${start}deg ${end}deg`
+  }).join(', ')
+  const meetingMonth = new Date(`${round.meeting_date}T00:00:00`).toLocaleDateString(
+    'id-ID',
+    { month: 'long', year: 'numeric' },
+  )
 
   async function draw() {
     setSpinning(true)
@@ -535,15 +546,50 @@ export function Draw() {
 
   if (spinning || round.status === 'berjalan') {
     return (
-      <Page title="Random Generator">
-        <h1>{spinning ? 'Pengundian berlangsung' : 'Pengundian'}</h1>
-        <div className={spinning ? 'wheel spin' : 'wheel'} />
+      <Page title="Random Generator" subtitle={meetingMonth}>
+        <h1>{spinning ? 'Pengundian berlangsung' : 'Random Generator'}</h1>
+        <p className="muted">{group.name}</p>
+        <div
+          className={`wheel${spinning ? ' spin' : ''}`}
+          style={wheelStops ? { background: `conic-gradient(${wheelStops})` } : undefined}
+          aria-label={`Peserta undian: ${candidates.map((member) => member.profiles.full_name).join(', ')}`}
+          role="img"
+        >
+          <span className="wheel-pointer" />
+          {candidates.map((member, index) => {
+            const angle = (2 * Math.PI * index) / candidates.length - Math.PI / 2 + Math.PI / candidates.length
+            const x = 50 + Math.cos(angle) * 32
+            const y = 50 + Math.sin(angle) * 32
+            const firstName = member.profiles.full_name.trim().split(/\s+/)[0]
+            return (
+              <span
+                className="wheel-label"
+                key={member.user_id}
+                style={{ left: `${x}%`, top: `${y}%` }}
+              >
+                {firstName}
+              </span>
+            )
+          })}
+          <span className="wheel-center">ARISAN</span>
+        </div>
         <Card>
-          <b>{candidates.length} anggota ikut undian</b>
-          <p>{candidates.map((m) => m.profiles.full_name).join(' · ')}</p>
+          <strong>{candidates.length} anggota yang ikut undian</strong>
+          <p className="draw-candidate-summary">
+            {candidates.length
+              ? candidates.map((member) => member.profiles.full_name).join(' · ')
+              : 'Tidak ada anggota yang tersisa untuk diundi.'}
+          </p>
           <p>Lunas: {lunas} dari {members.length}</p>
         </Card>
-        {!spinning && <Action onClick={draw} disabled={lunas < members.length || members.length < 2}>Mulai pengundian</Action>}
+        {!spinning && (
+          <Action
+            onClick={draw}
+            disabled={lunas < members.length || members.length < 2 || candidates.length === 0}
+          >
+            Mulai pengundian
+          </Action>
+        )}
       </Page>
     )
   }
