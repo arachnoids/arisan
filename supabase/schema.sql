@@ -25,6 +25,8 @@ create table public.members (
   user_id uuid not null references public.profiles(id),
   status text not null default 'aktif' check (status in ('aktif','dikeluarkan')),
   joined_at timestamptz not null default now(),
+  status text not null default 'aktif'
+    check (status in ('aktif', 'dikeluarkan')),
   primary key (group_id, user_id)
 );
 
@@ -62,9 +64,28 @@ create table public.attendance (
 );
 
 -- 2. FUNGSI BANTU
+<<<<<<< HEAD
 create function public.is_member(g uuid) returns boolean
 language sql stable security definer set search_path = public as
 $$ select exists(select 1 from members where group_id = g and user_id = auth.uid() and status = 'aktif') $$;
+=======
+
+CREATE OR REPLACE FUNCTION public.is_member(g uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM members
+    WHERE group_id = g
+      AND user_id = auth.uid()
+      AND status = 'aktif'
+  );
+$$;
+>>>>>>> a892de7 (Update group membership and drawing logic)
 
 create function public.is_owner(g uuid) returns boolean
 language sql stable security definer set search_path = public as
@@ -74,10 +95,30 @@ create function public.round_group(r uuid) returns uuid
 language sql stable security definer set search_path = public as
 $$ select group_id from rounds where id = r $$;
 
+<<<<<<< HEAD
 create function public.shares_group(u uuid) returns boolean
 language sql stable security definer set search_path = public as
 $$ select exists(select 1 from members a join members b using (group_id)
    where a.user_id = auth.uid() and a.status = 'aktif' and b.user_id = u) $$;
+=======
+CREATE OR REPLACE FUNCTION public.shares_group(u uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM members a
+    JOIN members b USING (group_id)
+    WHERE a.user_id = auth.uid()
+      AND b.user_id = u
+      AND a.status = 'aktif'
+      AND b.status = 'aktif'
+  );
+$$;
+>>>>>>> a892de7 (Update group membership and drawing logic)
 
 -- 3. KEAMANAN (Row Level Security): data hanya terlihat oleh anggota grup
 alter table public.profiles   enable row level security;
@@ -132,6 +173,7 @@ language sql stable security definer set search_path = public as $$
   where g.invite_code = upper(p_code) and not g.ended
 $$;
 
+<<<<<<< HEAD
 create function public.join_group(p_code text)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare g uuid;
@@ -146,6 +188,85 @@ begin
   on conflict (group_id, user_id) do update set status = 'aktif', joined_at = now();
   return g;
 end $$;
+=======
+CREATE OR REPLACE FUNCTION public.join_group(p_code text)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  g uuid;
+  latest_status text;
+BEGIN
+  SELECT id INTO g
+  FROM groups
+  WHERE invite_code = upper(trim(p_code))
+    AND NOT ended
+  FOR UPDATE;
+
+  IF g IS NULL THEN
+    RAISE EXCEPTION 'Kode undangan tidak valid';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM members
+    WHERE group_id = g
+      AND user_id = auth.uid()
+      AND status = 'aktif'
+  ) THEN
+    RETURN g;
+  END IF;
+
+  SELECT status INTO latest_status
+  FROM rounds
+  WHERE group_id = g
+  ORDER BY number DESC
+  LIMIT 1;
+
+  IF latest_status IS NOT NULL AND latest_status <> 'berjalan' THEN
+    RAISE EXCEPTION 'Periode saat ini tidak menerima anggota baru';
+  END IF;
+
+  INSERT INTO members (group_id, user_id, status)
+  VALUES (g, auth.uid(), 'aktif')
+  ON CONFLICT (group_id, user_id)
+  DO UPDATE SET
+    status = 'aktif',
+    joined_at = now();
+
+  RETURN g;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.remove_member(p_group uuid, p_user uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT is_owner(p_group) THEN
+    RAISE EXCEPTION 'Hanya pengurus yang dapat mengeluarkan anggota';
+  END IF;
+
+  IF p_user = auth.uid() THEN
+    RAISE EXCEPTION 'Pengurus tidak dapat mengeluarkan dirinya sendiri';
+  END IF;
+
+  UPDATE members
+  SET status = 'dikeluarkan'
+  WHERE group_id = p_group
+    AND user_id = p_user
+    AND status = 'aktif';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Anggota aktif tidak ditemukan';
+  END IF;
+END;
+$function$;
+>>>>>>> a892de7 (Update group membership and drawing logic)
 
 create function public.remove_member(p_group uuid, p_user uuid)
 returns void language plpgsql security definer set search_path = public as $$
@@ -211,6 +332,7 @@ begin
   select * into r from rounds where id = p_round for update;
   if not coalesce(is_owner(r.group_id), false) then raise exception 'Hanya pengurus'; end if;
   if r.status <> 'berjalan' then raise exception 'Periode ini sudah diundi'; end if;
+<<<<<<< HEAD
   select count(*) into total from members where group_id = r.group_id and status = 'aktif';
   select count(*) into paid from payments p join members m on m.user_id = p.user_id
   where p.round_id = p_round and p.status = 'lunas' and m.group_id = r.group_id and m.status = 'aktif';
@@ -220,6 +342,36 @@ begin
   where m.group_id = r.group_id and m.status = 'aktif'
     and not exists(select 1 from rounds x where x.group_id = r.group_id and x.winner_id = m.user_id)
   order by gen_random_uuid() limit 1;
+=======
+  select count(*) into total
+    from members
+    where group_id = r.group_id
+      and status = 'aktif';
+
+  select count(*) into paid
+    from payments p
+    join members m
+      on m.user_id = p.user_id
+     and m.group_id = r.group_id
+    where p.round_id = p_round
+      and p.status = 'lunas'
+      and m.status = 'aktif';
+
+  if total < 2 then raise exception 'Minimal 2 anggota'; end if;
+  if paid < total then raise exception 'Belum semua anggota lunas (% dari %)', paid, total; end if;
+
+  select m.user_id into w
+    from members m
+    where m.group_id = r.group_id
+      and m.status = 'aktif'
+      and not exists(
+        select 1 from rounds x
+        where x.group_id = r.group_id
+          and x.winner_id = m.user_id
+      )
+    order by gen_random_uuid()
+    limit 1;
+>>>>>>> a892de7 (Update group membership and drawing logic)
   if w is null then raise exception 'Semua anggota sudah pernah menang'; end if;
   update rounds set winner_id = w, status = 'diundi', drawn_at = now(),
     pot = paid::bigint * (select amount from groups where id = r.group_id)
@@ -241,8 +393,23 @@ begin
   if not is_owner(p_group) then raise exception 'Hanya pengurus'; end if;
   select * into r from rounds where group_id = p_group order by number desc limit 1 for update;
   if r.status <> 'diundi' or r.paid_out_at is null then raise exception 'Selesaikan undian dan penyaluran dana dulu'; end if;
+<<<<<<< HEAD
   if (select count(*) from rounds where group_id = p_group and winner_id is not null)
      >= (select count(*) from members where group_id = p_group and status = 'aktif') then
+=======
+  if not exists (
+    select 1
+    from members m
+    where m.group_id = p_group
+      and m.status = 'aktif'
+      and not exists (
+        select 1
+        from rounds x
+        where x.group_id = p_group
+          and x.winner_id = m.user_id
+      )
+  ) then
+>>>>>>> a892de7 (Update group membership and drawing logic)
     raise exception 'Semua anggota sudah menang. Akhiri arisan.';
   end if;
   select case period when 'Mingguan' then interval '7 days' else interval '1 month' end into step from groups where id = p_group;
