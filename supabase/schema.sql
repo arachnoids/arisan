@@ -23,6 +23,7 @@ create table public.groups (
 create table public.members (
   group_id uuid not null references public.groups(id) on delete cascade,
   user_id uuid not null references public.profiles(id),
+  status text not null default 'aktif' check (status in ('aktif','dikeluarkan')),
   joined_at timestamptz not null default now(),
   primary key (group_id, user_id)
 );
@@ -63,7 +64,7 @@ create table public.attendance (
 -- 2. FUNGSI BANTU
 create function public.is_member(g uuid) returns boolean
 language sql stable security definer set search_path = public as
-$$ select exists(select 1 from members where group_id = g and user_id = auth.uid()) $$;
+$$ select exists(select 1 from members where group_id = g and user_id = auth.uid() and status = 'aktif') $$;
 
 create function public.is_owner(g uuid) returns boolean
 language sql stable security definer set search_path = public as
@@ -76,7 +77,7 @@ $$ select group_id from rounds where id = r $$;
 create function public.shares_group(u uuid) returns boolean
 language sql stable security definer set search_path = public as
 $$ select exists(select 1 from members a join members b using (group_id)
-   where a.user_id = auth.uid() and b.user_id = u) $$;
+   where a.user_id = auth.uid() and a.status = 'aktif' and b.user_id = u) $$;
 
 -- 3. KEAMANAN (Row Level Security): data hanya terlihat oleh anggota grup
 alter table public.profiles   enable row level security;
@@ -137,12 +138,25 @@ declare g uuid;
 begin
   select id into g from groups where invite_code = upper(p_code) and not ended for update;
   if g is null then raise exception 'Kode undangan tidak valid'; end if;
-  if is_member(g) then return g; end if;
+  if exists(select 1 from members where group_id = g and user_id = auth.uid() and status = 'aktif') then return g; end if;
   if exists(select 1 from rounds where group_id = g and status <> 'berjalan') then
     raise exception 'Pengundian sudah dimulai, grup tidak menerima anggota baru';
   end if;
-  insert into members(group_id, user_id) values (g, auth.uid());
+  insert into members(group_id, user_id, status) values (g, auth.uid(), 'aktif')
+  on conflict (group_id, user_id) do update set status = 'aktif', joined_at = now();
   return g;
+end $$;
+
+create function public.remove_member(p_group uuid, p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not coalesce(is_owner(p_group), false) then raise exception 'Hanya pengurus'; end if;
+  if p_user = (select owner_id from groups where id = p_group) then
+    raise exception 'Pengurus kelompok tidak dapat dikeluarkan';
+  end if;
+  update members set status = 'dikeluarkan'
+  where group_id = p_group and user_id = p_user and status = 'aktif';
+  if not found then raise exception 'Anggota aktif tidak ditemukan'; end if;
 end $$;
 
 create function public.set_meeting(p_round uuid, p_due date, p_date date, p_time time, p_location text)
@@ -197,12 +211,13 @@ begin
   select * into r from rounds where id = p_round for update;
   if not coalesce(is_owner(r.group_id), false) then raise exception 'Hanya pengurus'; end if;
   if r.status <> 'berjalan' then raise exception 'Periode ini sudah diundi'; end if;
-  select count(*) into total from members where group_id = r.group_id;
-  select count(*) into paid from payments where round_id = p_round and status = 'lunas';
+  select count(*) into total from members where group_id = r.group_id and status = 'aktif';
+  select count(*) into paid from payments p join members m on m.user_id = p.user_id
+  where p.round_id = p_round and p.status = 'lunas' and m.group_id = r.group_id and m.status = 'aktif';
   if total < 2 then raise exception 'Minimal 2 anggota'; end if;
   if paid < total then raise exception 'Belum semua anggota lunas (% dari %)', paid, total; end if;
   select m.user_id into w from members m
-  where m.group_id = r.group_id
+  where m.group_id = r.group_id and m.status = 'aktif'
     and not exists(select 1 from rounds x where x.group_id = r.group_id and x.winner_id = m.user_id)
   order by gen_random_uuid() limit 1;
   if w is null then raise exception 'Semua anggota sudah pernah menang'; end if;
@@ -227,7 +242,7 @@ begin
   select * into r from rounds where group_id = p_group order by number desc limit 1 for update;
   if r.status <> 'diundi' or r.paid_out_at is null then raise exception 'Selesaikan undian dan penyaluran dana dulu'; end if;
   if (select count(*) from rounds where group_id = p_group and winner_id is not null)
-     >= (select count(*) from members where group_id = p_group) then
+     >= (select count(*) from members where group_id = p_group and status = 'aktif') then
     raise exception 'Semua anggota sudah menang. Akhiri arisan.';
   end if;
   select case period when 'Mingguan' then interval '7 days' else interval '1 month' end into step from groups where id = p_group;

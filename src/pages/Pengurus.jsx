@@ -59,12 +59,13 @@ export function Manage() {
   const { id, data, error } = useGroup()
   if (!data) return <Loading error={error} />
   const { group, round, members } = data
+  const activeMembers = members.filter((member) => member.status === 'aktif')
   return (
     <Page title="Management Group Arisan">
       <h1>{group.name}</h1>
       <Card dark>
         <Row label="Periode ke" value={round.number} />
-        <Row label="Anggota" value={members.length} />
+        <Row label="Anggota" value={activeMembers.length} />
         <Row label="Pertemuan" value={tanggal(round.meeting_date)} />
       </Card>
 
@@ -88,10 +89,11 @@ export function Manage() {
 }
 
 
-export function Invite() {
+export function Invite({ uid }) {
   const { data, error, reload } = useGroup()
   const [copied, setCopied] = useState(false)
   const [removing, setRemoving] = useState(null)
+  const [notice, setNotice] = useState('')
 
   if (!data) return <Loading error={error} />
 
@@ -112,18 +114,14 @@ export function Invite() {
         p_user: member.user_id,
       })
 
+      setNotice(`${member.profiles.full_name} berhasil dikeluarkan.`)
       await reload()
-      alert('Anggota berhasil dikeluarkan.')
-    } catch (e) {
-      alert(e.message)
     } finally {
       setRemoving(null)
     }
   }
 
-  const activeMembers = data.members.filter(
-    (m) => m.status === 'aktif'
-  )
+  const activeMembers = data.members.filter((m) => m.status === 'aktif')
 
   return (
     <Page title="Invite Anggota">
@@ -150,25 +148,36 @@ export function Invite() {
         Bagikan via WhatsApp
       </a>
 
-      <h2>Anggota ({activeMembers.length})</h2>
-
-      {activeMembers.map((m) => (
-        <Card key={m.user_id}>
-          <p>{m.profiles.full_name}</p>
-
-          {m.user_id !== data.group.owner_id && (
-            <Action
-              outline
-              disabled={removing === m.user_id}
-              onClick={() => removeMember(m)}
-            >
-              {removing === m.user_id
-                ? 'Mengeluarkan...'
-                : 'Keluarkan anggota'}
-            </Action>
-          )}
-        </Card>
-      ))}
+      {notice && <p className="ok">{notice}</p>}
+      <section className="card member-list">
+        <div className="member-list-heading">
+          <h2>Daftar anggota</h2>
+          <span>{activeMembers.length} anggota</span>
+        </div>
+        {activeMembers.map((m) => {
+          const isOwner = m.user_id === data.group.owner_id
+          return (
+            <div className="member-row" key={m.user_id}>
+              <strong>{m.profiles.full_name}</strong>
+              <span className={`badge member-role${isOwner ? ' organizer' : ''}`}>
+                {isOwner ? 'Pengurus' : 'Anggota'}
+              </span>
+              {!isOwner && uid === data.group.owner_id && (
+                <Action
+                  dangerOutline
+                  disabled={removing === m.user_id}
+                  onClick={() => removeMember(m)}
+                >
+                  {removing === m.user_id ? 'Mengeluarkan...' : 'Keluarkan'}
+                </Action>
+              )}
+            </div>
+          )
+        })}
+        {activeMembers.length === 0 && (
+          <p className="muted member-empty">Belum ada anggota di kelompok ini.</p>
+        )}
+      </section>
     </Page>
   )
 }
@@ -266,7 +275,8 @@ export function Payments() {
   const [outcome, setOutcome] = useState(null)
 
   if (!data) return <Loading error={error} />
-  const { group, round, members, payments, attendance } = data
+  const { group, round, payments, attendance } = data
+  const members = data.members.filter((member) => member.status === 'aktif')
 
   const pendingCount = payments.filter((p) => p.status === 'menunggu').length
   const approvedCount = payments.filter((p) => p.status === 'lunas').length
@@ -454,11 +464,14 @@ export function Draw() {
   const { id, data, error, reload } = useGroup()
   const [spinning, setSpinning] = useState(false)
   if (!data) return <Loading error={error} />
-  const { group, round, rounds, members, payments, nama } = data
+  const { group, round, rounds, payments, nama } = data
+  const members = data.members.filter((member) => member.status === 'aktif')
+  const allMembers = data.members
   const winners = rounds.map((r) => r.winner_id)
   const candidates = members.filter((m) => !winners.includes(m.user_id))
-  const lunas = payments.filter((p) => p.status === 'lunas').length
-  const winner = members.find((m) => m.user_id === round.winner_id)?.profiles
+  const memberIds = new Set(members.map((member) => member.user_id))
+  const lunas = payments.filter((p) => memberIds.has(p.user_id) && p.status === 'lunas').length
+  const winner = allMembers.find((m) => m.user_id === round.winner_id)?.profiles
 
   async function draw() {
     setSpinning(true)
@@ -509,12 +522,13 @@ export function Report() {
   const nav = useNavigate()
   if (!data) return <Loading error={error} />
   const { group, round, rounds, members, payments, nama } = data
+  const activeCount = members.filter((member) => member.status === 'aktif').length
   return (
     <Page title="Export Laporan">
       <h1>Laporan {group.name}</h1>
       <Card>
         <Row label="Iuran" value={rupiah(group.amount)} />
-        <Row label="Anggota" value={members.length} />
+        <Row label="Anggota aktif" value={activeCount} />
       </Card>
       <table>
         <thead><tr><th>Periode</th><th>Pemenang</th><th>Dana</th><th>Disalurkan</th></tr></thead>
@@ -526,10 +540,14 @@ export function Report() {
       </table>
       <h2>Pembayaran periode {round.number}</h2>
       <table>
-        <thead><tr><th>Anggota</th><th>Status</th></tr></thead>
+        <thead><tr><th>Anggota</th><th>Keanggotaan</th><th>Status iuran</th></tr></thead>
         <tbody>
           {members.map((m) => (
-            <tr key={m.user_id}><td>{m.profiles.full_name}</td><td>{payments.find((p) => p.user_id === m.user_id)?.status || 'belum bayar'}</td></tr>
+            <tr key={m.user_id}>
+              <td>{m.profiles.full_name}</td>
+              <td>{m.status === 'aktif' ? 'Aktif' : 'Dikeluarkan'}</td>
+              <td>{payments.find((p) => p.user_id === m.user_id)?.status || 'belum bayar'}</td>
+            </tr>
           ))}
         </tbody>
       </table>

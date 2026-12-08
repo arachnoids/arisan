@@ -1,12 +1,13 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { must, supabase } from '../lib.js'
-import { Card, Field, Form, Page } from '../ui.jsx'
+import { Action, Card, Field, Form, Page } from '../ui.jsx'
 
 export function Welcome() {
   return (
     <Page back={false}>
       <Card>
         <h1>Mobile Web Arisan</h1>
+        <p>Platform digital untuk mengelola kelompok arisan, mengatur pembayaran, memantau jadwal pertemuan, dan melihat hasil arisan dengan lebih mudah.</p>
         <p>Sudah memiliki akun?</p>
         <Link className="btn" to="/login">Ya, masuk</Link>
         <Link className="btn outline" to="/register">Tidak, registrasi akun</Link>
@@ -17,8 +18,12 @@ export function Welcome() {
 
 export function Login() {
   return (
-    <Page>
-      <h1>Login</h1>
+    <Page title="Masuk ke ARISAN.">
+      <h1>Selamat datang kembali</h1>
+      <Card soft>
+        <h2>Arisan jadi lebih mudah dikelola.</h2>
+        <p>Platform digital untuk mengelola kelompok arisan, mengatur pembayaran, memantau jadwal pertemuan, dan melihat hasil arisan dengan lebih mudah.</p>
+      </Card>
       <Form submit="Masuk" onSubmit={async ({ email, password }) => {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw new Error('Email atau kata sandi salah. Coba masuk kembali.')
@@ -67,6 +72,16 @@ export function Profile({ user, profile, onSaved }) {
         <Field label="Nama bank" name="bank_name" defaultValue={p.bank_name} />
         <Field label="Nomor rekening" name="bank_account" inputMode="numeric" defaultValue={p.bank_account} />
       </Form>
+      {profile && (
+        <Action outline onClick={async () => {
+          sessionStorage.clear()
+          const { error } = await supabase.auth.signOut()
+          if (error) throw new Error(error.message)
+          nav('/login', { replace: true })
+        }}>
+          Keluar dari akun
+        </Action>
+      )}
     </Page>
   )
 }
@@ -78,15 +93,14 @@ export function Role({ name }) {
       <Card>
         <h2>Pengurus</h2>
         <p>Kelola kelompok, periksa pembayaran, dan jalankan pengundian.</p>
-        <Link className="btn" to="/pengurus">Pengurus</Link>
+        <Link className="btn" to="/pengurus" onClick={() => sessionStorage.setItem('arisan-role', 'pengurus')}>Pengurus</Link>
       </Card>
       <Card>
         <h2>Anggota</h2>
         <p>Bergabung ke kelompok, bayar iuran, dan lihat hasil arisan.</p>
-        <Link className="btn outline" to="/anggota">Anggota</Link>
+        <Link className="btn outline" to="/anggota" onClick={() => sessionStorage.setItem('arisan-role', 'anggota')}>Anggota</Link>
       </Card>
       <Link to="/profil">Ubah data diri</Link>
-      <button className="btn outline" onClick={() => { sessionStorage.clear(); supabase.auth.signOut() }}>Keluar</button>
     </Page>
   )
 }
