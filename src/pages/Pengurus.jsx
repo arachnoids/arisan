@@ -55,11 +55,6 @@ export function Manage() {
   const { id, data, error } = useGroup()
   if (!data) return <Loading error={error} />
   const { group, round, members } = data
-  const menu = [
-    ['edit', 'Edit grup'], ['undang', 'Invite anggota'], ['jadwal', 'Atur jadwal pertemuan'],
-    ['reminder', 'Kirim reminder'], ['pembayaran', 'Pantau pembayaran'],
-    ['undian', 'Undian & penyaluran dana'], ['laporan', 'Export laporan'],
-  ]
   return (
     <Page title="Management Group Arisan">
       <h1>{group.name}</h1>
@@ -68,7 +63,21 @@ export function Manage() {
         <Row label="Anggota" value={members.length} />
         <Row label="Pertemuan" value={tanggal(round.meeting_date)} />
       </Card>
-      {menu.map(([path, label]) => <Link key={path} className="btn outline" to={`/pengurus/${id}/${path}`}>{label}</Link>)}
+
+      <h2>Pengaturan Grup</h2>
+      <Link className="btn outline" to={`/pengurus/${id}/edit`}>Edit grup</Link>
+      <Link className="btn outline" to={`/pengurus/${id}/undang`}>Invite anggota</Link>
+      <Link className="btn outline" to={`/pengurus/${id}/jadwal`}>Atur jadwal pertemuan</Link>
+      <Link className="btn outline" to={`/anggota/${id}/pertemuan`}>Konfirmasi kehadiran</Link>
+
+      <h2>Iuran & Reminder</h2>
+      <Link className="btn outline" to={`/pengurus/${id}/reminder`}>Kirim reminder</Link>
+      <Link className="btn outline" to={`/anggota/${id}/bayar`}>Lakukan pembayaran</Link>
+      <Link className="btn outline" to={`/pengurus/${id}/pembayaran`}>Pantau pembayaran</Link>
+
+      <h2>Undian & Laporan</h2>
+      <Link className="btn outline" to={`/pengurus/${id}/undian`}>Undian & penyaluran dana</Link>
+      <Link className="btn outline" to={`/pengurus/${id}/laporan`}>Export laporan</Link>
       <Link className="btn outline" to={`/riwayat/${id}`}>Riwayat arisan</Link>
     </Page>
   )
@@ -120,19 +129,53 @@ export function Meeting() {
 
 export function Reminder() {
   const { data, error, reload } = useGroup()
+  const [unpaid, setUnpaid] = useState([])
   if (!data) return <Loading error={error} />
   const { group, round } = data
+
+  const loadUnpaid = async () => {
+    const list = await rpc('get_unpaid_members', { p_round: round.id })
+    setUnpaid(list || [])
+  }
+
   const text = `Pengingat ${group.name}: iuran ${rupiah(group.amount)} jatuh tempo ${tanggal(round.due_date)}. ` +
     `Pertemuan ${tanggal(round.meeting_date)} ${round.meeting_time.slice(0, 5)} di ${round.location || '-'}.`
+
+  const waUrl = (phone, msg) => {
+    const clean = (phone || '').replace(/\D/g, '').replace(/^0/, '62')
+    return `https://wa.me/${clean}?text=${encodeURIComponent(msg)}`
+  }
+
   return (
     <Page title="Kirim Reminder">
       <h1>Kirim reminder</h1>
       <Card><p>{text}</p></Card>
-      <Action onClick={async () => { await rpc('send_reminder', { p_round: round.id }); await reload() }}>
+      <Action onClick={async () => { await rpc('send_reminder', { p_round: round.id }); await reload(); await loadUnpaid() }}>
         Kirim reminder di aplikasi
       </Action>
       {round.reminder_sent_at && <p className="ok">Reminder terkirim ke dashboard anggota.</p>}
-      <a className="btn outline" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>Kirim via WhatsApp</a>
+      <a className="btn outline" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(text)}`}>Kirim ke grup via WhatsApp</a>
+
+      <Action outline onClick={loadUnpaid}>Cek anggota yang belum lunas</Action>
+      {unpaid.map((u) => {
+        const dueLabel = u.days_until_due < 0
+          ? `Terlambat ${Math.abs(u.days_until_due)} hari`
+          : u.days_until_due === 0
+            ? 'Jatuh tempo hari ini'
+            : `H-${u.days_until_due}`
+        const personalMsg = `Halo ${u.full_name}, ${text} (${dueLabel})`
+        return (
+          <Card key={u.user_id}>
+            <Row label={u.full_name} value={<span className="badge ditolak">{dueLabel}</span>} />
+            <p>Status: {u.payment_status === 'belum_bayar' ? 'Belum bayar' : u.payment_status}</p>
+            {u.phone && (
+              <a className="btn outline" target="_blank" rel="noreferrer" href={waUrl(u.phone, personalMsg)}>
+                Ingatkan {u.full_name} via WhatsApp
+              </a>
+            )}
+          </Card>
+        )
+      })}
     </Page>
   )
 }
@@ -140,6 +183,7 @@ export function Reminder() {
 export function Payments() {
   const { data, error, reload } = useGroup()
   const [proof, setProof] = useState({})
+  const [notes, setNotes] = useState({})
   if (!data) return <Loading error={error} />
   const { members, payments, attendance } = data
   const lunas = payments.filter((p) => p.status === 'lunas').length
@@ -147,7 +191,10 @@ export function Payments() {
     const file = await must(supabase.storage.from('bukti').createSignedUrl(p.proof_path, 300))
     setProof({ ...proof, [p.id]: file.signedUrl })
   }
-  const review = async (p, ok) => { await rpc('review_payment', { p_payment: p.id, p_approve: ok }); await reload() }
+  const review = async (p, ok) => {
+    await rpc('review_payment', { p_payment: p.id, p_approve: ok, p_note: ok ? null : (notes[p.id] || '') })
+    await reload()
+  }
   return (
     <Page title="Status Pembayaran">
       <h1>Rekap pembayaran</h1>
@@ -159,10 +206,19 @@ export function Payments() {
           <Card key={m.user_id}>
             <Row label={m.profiles.full_name} value={<span className={`badge ${p?.status}`}>{p?.status || 'belum bayar'}</span>} />
             <p>{hadir ? 'Hadir (terkonfirmasi)' : 'Belum konfirmasi hadir'}</p>
+            {p?.rejection_note && <p className="error">Catatan penolakan: {p.rejection_note}</p>}
             {p && <Action outline onClick={() => show(p)}>Lihat bukti transfer</Action>}
             {p && proof[p.id] && <img className="proof" src={proof[p.id]} alt="Bukti transfer" />}
             {p?.status === 'menunggu' && (
               <>
+                <label className="field">
+                  <span>Catatan penolakan (opsional jika ditolak)</span>
+                  <input
+                    placeholder="Contoh: Nominal transfer kurang / bukti buram"
+                    value={notes[p.id] || ''}
+                    onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })}
+                  />
+                </label>
                 <Action onClick={() => review(p, true)}>Ya, setujui pembayaran</Action>
                 <Action outline onClick={() => review(p, false)}>Tidak, tolak pembayaran</Action>
               </>
