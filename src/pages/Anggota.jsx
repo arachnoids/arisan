@@ -86,7 +86,7 @@ export function MemberGroup({ uid }) {
   const autoAlert = mine?.status !== 'lunas' && (round.reminder_sent_at || daysLeft <= 2)
 
   return (
-    <Page title="Periode Arisan Berjalan" subtitle={`Periode ke-${round.number}`} alertDot={Boolean(autoAlert)}>
+    <Page title="Periode Arisan Berjalan" subtitle={`Periode ke-${round.number}`}>
       <h1>{group.name}</h1>
       <p className="muted">Periode ke-{round.number}{group.ended && ' · Arisan selesai'}</p>
 

@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { supabase } from './lib.js'
 import { Loading } from './ui.jsx'
 import { Welcome, Login, Register, Profile, Role } from './pages/Auth.jsx'
-import { Dashboard, GroupForm, Manage, Invite, Meeting, Reminder, Payments, Draw, Report } from './pages/Pengurus.jsx'
+import { Dashboard, GroupForm, Manage, Invite, Meeting, AttendanceList, Reminder, Payments, Draw, Report } from './pages/Pengurus.jsx'
 import { MemberHome, Join, MemberGroup, Pay, MyPayments, Attend, Result } from './pages/Anggota.jsx'
 import History from './pages/History.jsx'
 
@@ -55,6 +55,7 @@ export default function App() {
       <Route path="/pengurus/:id/edit" element={<GroupForm />} />
       <Route path="/pengurus/:id/undang" element={<Invite uid={uid} />} />
       <Route path="/pengurus/:id/jadwal" element={<Meeting />} />
+      <Route path="/pengurus/:id/kehadiran" element={<AttendanceList />} />
       <Route path="/pengurus/:id/reminder" element={<Reminder />} />
       <Route path="/pengurus/:id/pembayaran" element={<Payments />} />
       <Route path="/pengurus/:id/undian" element={<Draw />} />

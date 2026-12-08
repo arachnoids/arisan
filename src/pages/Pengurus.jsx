@@ -73,7 +73,7 @@ export function Manage() {
       <Link className="btn outline" to={`/pengurus/${id}/edit`}>Edit grup</Link>
       <Link className="btn outline" to={`/pengurus/${id}/undang`}>Invite anggota</Link>
       <Link className="btn outline" to={`/pengurus/${id}/jadwal`}>Atur jadwal pertemuan</Link>
-      <Link className="btn outline" to={`/anggota/${id}/pertemuan`}>Konfirmasi kehadiran</Link>
+      <Link className="btn outline" to={`/pengurus/${id}/kehadiran`}>Konfirmasi kehadiran</Link>
 
       <h2>Iuran & Reminder</h2>
       <Link className="btn outline" to={`/pengurus/${id}/reminder`}>Kirim reminder</Link>
@@ -84,6 +84,57 @@ export function Manage() {
       <Link className="btn outline" to={`/pengurus/${id}/undian`}>Undian & penyaluran dana</Link>
       <Link className="btn outline" to={`/pengurus/${id}/laporan`}>Export laporan</Link>
       <Link className="btn outline" to={`/riwayat/${id}`}>Riwayat arisan</Link>
+    </Page>
+  )
+}
+
+export function AttendanceList() {
+  const { data, error } = useGroup()
+  if (!data) return <Loading error={error} />
+
+  const activeMembers = data.members.filter((member) => member.status === 'aktif')
+  const attendingIds = new Set(data.attendance.map((entry) => entry.user_id))
+  const attending = activeMembers.filter((member) => attendingIds.has(member.user_id))
+  const notConfirmed = activeMembers.filter((member) => !attendingIds.has(member.user_id))
+
+  return (
+    <Page title="Konfirmasi Kehadiran" subtitle={data.group.name}>
+      <h1>Anggota yang dapat hadir</h1>
+      <p className="muted">
+        Pertemuan {tanggal(data.round.meeting_date)} · {data.round.meeting_time.slice(0, 5)}
+      </p>
+
+      <section className="card attendance-list">
+        <div className="member-list-heading">
+          <h2>Dapat hadir</h2>
+          <span>{attending.length} anggota</span>
+        </div>
+        {attending.map((member) => (
+          <div className="attendance-row" key={member.user_id}>
+            <strong>{member.profiles.full_name}</strong>
+            <span className="badge lunas">Dapat hadir</span>
+          </div>
+        ))}
+        {attending.length === 0 && (
+          <p className="muted member-empty">Belum ada anggota yang mengonfirmasi kehadiran.</p>
+        )}
+      </section>
+
+      <section className="card attendance-list">
+        <div className="member-list-heading">
+          <h2>Belum konfirmasi</h2>
+          <span>{notConfirmed.length} anggota</span>
+        </div>
+        {notConfirmed.map((member) => (
+          <div className="attendance-row" key={member.user_id}>
+            <strong>{member.profiles.full_name}</strong>
+            <span className="badge menunggu">Menunggu</span>
+          </div>
+        ))}
+        {notConfirmed.length === 0 && (
+          <p className="muted member-empty">Semua anggota sudah mengonfirmasi.</p>
+        )}
+      </section>
     </Page>
   )
 }
@@ -224,7 +275,7 @@ export function Reminder() {
   }
 
   return (
-    <Page title="Pengingat Iuran" subtitle={`${group.name} · Periode ${round.number}`} alertDot={unpaid.length > 0}>
+    <Page title="Pengingat Iuran" subtitle={`${group.name} · Periode ${round.number}`}>
       <h1>Kirim reminder</h1>
       <Card soft>
         <span className="eyebrow">Pesan Pengingat</span>
@@ -384,7 +435,7 @@ export function Payments() {
   })
 
   return (
-    <Page title="Verifikasi Pembayaran" subtitle={`${group.name} · Periode ${round.number}`} alertDot={pendingCount > 0}>
+    <Page title="Verifikasi Pembayaran" subtitle={`${group.name} · Periode ${round.number}`}>
       <h1>Verifikasi pembayaran</h1>
       <p className="muted">{group.name} · Terverifikasi {approvedCount} dari {members.length} anggota</p>
 
