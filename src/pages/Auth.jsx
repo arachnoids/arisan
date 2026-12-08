@@ -100,7 +100,6 @@ export function Role({ name }) {
         <p>Bergabung ke kelompok, bayar iuran, dan lihat hasil arisan.</p>
         <Link className="btn outline" to="/anggota" onClick={() => sessionStorage.setItem('arisan-role', 'anggota')}>Anggota</Link>
       </Card>
-      <Link to="/profil">Ubah data diri</Link>
     </Page>
   )
 }
