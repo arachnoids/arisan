@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { loadGroup, must, rpc, rupiah, supabase, tanggal, useLoad } from '../lib.js'
-import { Action, Card, Field, Form, Loading, Page, Row } from '../ui.jsx'
+import { Action, Card, Field, Form, Loading, Modal, Page, Row } from '../ui.jsx'
 
 const useGroup = () => {
   const { id } = useParams()
   return { id, ...useLoad(() => loadGroup(id), [id]) }
 }
+
+const statusLabel = (s) => (
+  s === 'lunas' ? 'Approved' : s === 'menunggu' ? 'Pending' : s === 'ditolak' ? 'Rejected' : 'Unpaid'
+)
 
 export function Dashboard({ uid, name }) {
   const { data, error } = useLoad(() => must(supabase.from('groups').select('*').eq('owner_id', uid).order('created_at')), [uid])
@@ -147,9 +151,12 @@ export function Reminder() {
   }
 
   return (
-    <Page title="Kirim Reminder">
+    <Page title="Pengingat Iuran" subtitle={`${group.name} · Periode ${round.number}`} alertDot={unpaid.length > 0}>
       <h1>Kirim reminder</h1>
-      <Card><p>{text}</p></Card>
+      <Card soft>
+        <span className="eyebrow">Pesan Pengingat</span>
+        <p>{text}</p>
+      </Card>
       <Action onClick={async () => { await rpc('send_reminder', { p_round: round.id }); await reload(); await loadUnpaid() }}>
         Kirim reminder di aplikasi
       </Action>
@@ -166,8 +173,13 @@ export function Reminder() {
         const personalMsg = `Halo ${u.full_name}, ${text} (${dueLabel})`
         return (
           <Card key={u.user_id}>
-            <Row label={u.full_name} value={<span className="badge ditolak">{dueLabel}</span>} />
-            <p>Status: {u.payment_status === 'belum_bayar' ? 'Belum bayar' : u.payment_status}</p>
+            <div className="row" style={{ borderBottom: 0, padding: 0 }}>
+              <div>
+                <strong>{u.full_name}</strong>
+                <div className="muted">{u.payment_status === 'belum_bayar' ? 'Belum bayar' : statusLabel(u.payment_status)}</div>
+              </div>
+              <span className="badge ditolak">{dueLabel}</span>
+            </div>
             {u.phone && (
               <a className="btn outline" target="_blank" rel="noreferrer" href={waUrl(u.phone, personalMsg)}>
                 Ingatkan {u.full_name} via WhatsApp
@@ -181,51 +193,195 @@ export function Reminder() {
 }
 
 export function Payments() {
-  const { data, error, reload } = useGroup()
+  const { id, data, error, reload } = useGroup()
   const [proof, setProof] = useState({})
-  const [notes, setNotes] = useState({})
+  const [tab, setTab] = useState('all')
+  const [inspect, setInspect] = useState(null)
+  const [rejectTarget, setRejectTarget] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [outcome, setOutcome] = useState(null)
+
   if (!data) return <Loading error={error} />
-  const { members, payments, attendance } = data
-  const lunas = payments.filter((p) => p.status === 'lunas').length
-  const show = async (p) => {
+  const { group, round, members, payments, attendance } = data
+
+  const pendingCount = payments.filter((p) => p.status === 'menunggu').length
+  const approvedCount = payments.filter((p) => p.status === 'lunas').length
+  const rejectedCount = payments.filter((p) => p.status === 'ditolak').length
+
+  const ensureProof = async (p) => {
+    if (proof[p.id]) return proof[p.id]
     const file = await must(supabase.storage.from('bukti').createSignedUrl(p.proof_path, 300))
-    setProof({ ...proof, [p.id]: file.signedUrl })
+    setProof((prev) => ({ ...prev, [p.id]: file.signedUrl }))
+    return file.signedUrl
   }
-  const review = async (p, ok) => {
-    await rpc('review_payment', { p_payment: p.id, p_approve: ok, p_note: ok ? null : (notes[p.id] || '') })
+
+  const openInspect = async (m, p) => {
+    const url = await ensureProof(p)
+    setInspect({ member: m, payment: p, url })
+  }
+
+  const review = async (member, p, ok, note = '') => {
+    await rpc('review_payment', { p_payment: p.id, p_approve: ok, p_note: ok ? null : note })
     await reload()
+    setInspect(null)
+    setRejectTarget(null)
+    setRejectReason('')
+    setOutcome({ ok, name: member.profiles.full_name, note })
   }
+
+  if (outcome) {
+    return (
+      <Page title={outcome.ok ? 'Pembayaran Disetujui' : 'Pembayaran Ditolak'} subtitle={`${group.name} · Periode ${round.number}`}>
+        <Card>
+          <span className={`badge ${outcome.ok ? 'lunas' : 'ditolak'}`}>
+            {outcome.ok ? 'Approved' : 'Rejected'}
+          </span>
+          <h1>{outcome.ok ? 'Pembayaran disetujui' : 'Pembayaran ditolak'}</h1>
+          <p className="muted">
+            {outcome.ok
+              ? `Iuran ${outcome.name} sebesar ${rupiah(group.amount)} telah terverifikasi.`
+              : `Bukti transfer ${outcome.name} perlu dikirim ulang.`}
+          </p>
+        </Card>
+        {!outcome.ok && outcome.note && (
+          <p className="muted">Alasan: {outcome.note}. Anggota telah diberitahu.</p>
+        )}
+        <button type="button" className="btn" onClick={() => setOutcome(null)}>
+          Kembali ke verifikasi
+        </button>
+        <Link className="btn outline" to={`/pengurus/${id}`}>Kembali ke grup</Link>
+      </Page>
+    )
+  }
+
+  if (inspect) {
+    const { member, payment, url } = inspect
+    return (
+      <Page title="Tinjau Bukti Transfer" subtitle={`${member.profiles.full_name} · Periode ${round.number}`}>
+        <h1>Tinjau bukti transfer</h1>
+        <Card>
+          <span className="eyebrow">Bukti Transfer</span>
+          <strong style={{ fontSize: 18 }}>{rupiah(group.amount)}</strong>
+          <Row label="Pengirim" value={member.profiles.full_name} />
+          <Row label="Dikirim" value={tanggal(payment.created_at)} />
+          <Row label="Status" value={<span className={`badge ${payment.status}`}>{statusLabel(payment.status)}</span>} />
+          {url && <img className="proof" src={url} alt="Bukti transfer" />}
+        </Card>
+        <p className="muted">Pastikan nominal, rekening tujuan, dan tanggal transfer sesuai mutasi sebelum menyetujui.</p>
+        {payment.status === 'menunggu' && (
+          <>
+            <Action onClick={() => review(member, payment, true)}>Setujui pembayaran</Action>
+            <button
+              type="button"
+              className="btn danger-outline"
+              onClick={() => { setRejectTarget({ member, payment }); setRejectReason(payment.rejection_note || '') }}
+            >
+              Tolak pembayaran
+            </button>
+          </>
+        )}
+        <button type="button" className="btn outline" onClick={() => setInspect(null)}>Kembali ke daftar</button>
+
+        <Modal open={Boolean(rejectTarget)} onClose={() => setRejectTarget(null)}>
+          <h2>Tolak pembayaran ini?</h2>
+          <p className="muted">{rejectTarget?.member.profiles.full_name} akan diberitahu dan diminta mengunggah ulang bukti yang lebih jelas.</p>
+          <Field
+            label="Alasan penolakan"
+            placeholder="Contoh: Detail transfer tidak terbaca / nominal kurang"
+            required={false}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+          />
+          <Action danger onClick={() => review(rejectTarget.member, rejectTarget.payment, false, rejectReason)}>
+            Tolak pembayaran
+          </Action>
+          <button type="button" className="btn outline" onClick={() => setRejectTarget(null)}>Batal</button>
+        </Modal>
+      </Page>
+    )
+  }
+
+  const filtered = members.filter((m) => {
+    const p = payments.find((x) => x.user_id === m.user_id)
+    if (tab === 'menunggu') return p?.status === 'menunggu'
+    if (tab === 'lunas') return p?.status === 'lunas'
+    if (tab === 'ditolak') return p?.status === 'ditolak'
+    return true
+  })
+
   return (
-    <Page title="Status Pembayaran">
-      <h1>Rekap pembayaran</h1>
-      <Card dark><Row label="Lunas" value={`${lunas} dari ${members.length}`} /></Card>
-      {members.map((m) => {
+    <Page title="Verifikasi Pembayaran" subtitle={`${group.name} · Periode ${round.number}`} alertDot={pendingCount > 0}>
+      <h1>Verifikasi pembayaran</h1>
+      <p className="muted">{group.name} · Terverifikasi {approvedCount} dari {members.length} anggota</p>
+
+      <div className="pill-row">
+        <button type="button" className={`pill-tab${tab === 'all' ? ' active lunas' : ''}`} onClick={() => setTab('all')}>
+          Semua {members.length}
+        </button>
+        <button type="button" className={`pill-tab menunggu${tab === 'menunggu' ? ' active' : ''}`} onClick={() => setTab('menunggu')}>
+          Pending {pendingCount}
+        </button>
+        <button type="button" className={`pill-tab lunas${tab === 'lunas' ? ' active' : ''}`} onClick={() => setTab('lunas')}>
+          Approved {approvedCount}
+        </button>
+        <button type="button" className={`pill-tab ditolak${tab === 'ditolak' ? ' active' : ''}`} onClick={() => setTab('ditolak')}>
+          Rejected {rejectedCount}
+        </button>
+      </div>
+
+      {filtered.map((m) => {
         const p = payments.find((x) => x.user_id === m.user_id)
         const hadir = attendance.some((a) => a.user_id === m.user_id)
         return (
           <Card key={m.user_id}>
-            <Row label={m.profiles.full_name} value={<span className={`badge ${p?.status}`}>{p?.status || 'belum bayar'}</span>} />
-            <p>{hadir ? 'Hadir (terkonfirmasi)' : 'Belum konfirmasi hadir'}</p>
-            {p?.rejection_note && <p className="error">Catatan penolakan: {p.rejection_note}</p>}
-            {p && <Action outline onClick={() => show(p)}>Lihat bukti transfer</Action>}
-            {p && proof[p.id] && <img className="proof" src={proof[p.id]} alt="Bukti transfer" />}
+            <div className="row" style={{ borderBottom: 0, padding: 0 }}>
+              <div>
+                <strong>{m.profiles.full_name}</strong>
+                <div className="muted">{hadir ? 'Hadir terkonfirmasi' : 'Belum konfirmasi hadir'}</div>
+              </div>
+              <span className={`badge ${p?.status}`}>{statusLabel(p?.status)}</span>
+            </div>
+
+            <Row label="Nominal" value={rupiah(group.amount)} />
+            {p && <Row label="Dikirim" value={tanggal(p.created_at)} />}
+            {p?.rejection_note && <p className="error">Catatan: {p.rejection_note}</p>}
+
+            {p && (
+              <Action outline onClick={() => openInspect(m, p)}>
+                Lihat bukti transfer
+              </Action>
+            )}
             {p?.status === 'menunggu' && (
               <>
-                <label className="field">
-                  <span>Catatan penolakan (opsional jika ditolak)</span>
-                  <input
-                    placeholder="Contoh: Nominal transfer kurang / bukti buram"
-                    value={notes[p.id] || ''}
-                    onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })}
-                  />
-                </label>
-                <Action onClick={() => review(p, true)}>Ya, setujui pembayaran</Action>
-                <Action outline onClick={() => review(p, false)}>Tidak, tolak pembayaran</Action>
+                <Action onClick={() => review(m, p, true)}>Setujui pembayaran</Action>
+                <button
+                  type="button"
+                  className="btn danger-outline"
+                  onClick={() => { setRejectTarget({ member: m, payment: p }); setRejectReason('') }}
+                >
+                  Tolak pembayaran
+                </button>
               </>
             )}
           </Card>
         )
       })}
+
+      <Modal open={Boolean(rejectTarget)} onClose={() => setRejectTarget(null)}>
+        <h2>Tolak pembayaran ini?</h2>
+        <p className="muted">{rejectTarget?.member.profiles.full_name} akan diberitahu dan diminta mengunggah ulang bukti yang lebih jelas.</p>
+        <Field
+          label="Alasan penolakan"
+          placeholder="Contoh: Detail transfer tidak terbaca / nominal kurang"
+          required={false}
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+        />
+        <Action danger onClick={() => review(rejectTarget.member, rejectTarget.payment, false, rejectReason)}>
+          Tolak pembayaran
+        </Action>
+        <button type="button" className="btn outline" onClick={() => setRejectTarget(null)}>Batal</button>
+      </Modal>
     </Page>
   )
 }
@@ -244,7 +400,7 @@ export function Draw() {
     setSpinning(true)
     try {
       await rpc('draw_winner', { p_round: round.id })
-      await new Promise((done) => setTimeout(done, 3000)) // waktu animasi
+      await new Promise((done) => setTimeout(done, 3000))
       await reload()
     } finally { setSpinning(false) }
   }
