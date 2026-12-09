@@ -616,20 +616,35 @@ export function Draw() {
   }
 
   return (
-    <Page title="Hasil & Penyaluran Dana">
-      <h1>Pemenang arisan</h1>
-      <Card dark><h2>{nama(round.winner_id)}</h2><h2>{rupiah(round.pot)}</h2></Card>
-      <Card>
-        <Row label="Bank" value={winner?.bank_name} />
-        <Row label="Rekening" value={winner?.bank_account} />
-        <Row label="Status" value={round.paid_out_at ? 'Dana berhasil disalurkan' : 'Belum disalurkan'} />
+        <Page title="Hasil Pemenang" subtitle={meetingMonth}>
+      <h1>{round.paid_out_at ? 'Dana sudah disalurkan' : 'Pemenang arisan'}</h1>
+      <Card dark>
+        <span className="eyebrow">Pemenang periode ke-{round.number}</span>
+        <h1>{nama(round.winner_id)}</h1>
+        <div className="hero-amount">{rupiah(round.pot)}</div>
+        <span className="muted">{lunas} anggota × {rupiah(group.amount)}</span>
       </Card>
-      {!round.paid_out_at && (
+      <Card>
+        <h2>Hasil pengundian</h2>
+        <Row label="Kelompok" value={group.name} />
+        <Row label="Periode" value={meetingMonth} />
+        <Row label="Tanggal undian" value={tanggal(round.meeting_date)} />
+      </Card>
+      <Card>
+        <span className="badge lunas">Tersimpan</span>
+        <h2>Rekening pemenang</h2>
+        <Row label="Bank" value={winner?.bank_name || '-'} />
+        <Row label="Rekening" value={winner?.bank_account || '-'} />
+        <Row label="Status" value={round.paid_out_at ? 'Dana berhasil disalurkan' : 'Belum disalurkan'} />
+        <p className="muted">Tercatat dalam history pemenang dan transaksi.</p>
+      </Card>
+            {!round.paid_out_at ? (
         <Action onClick={async () => { await rpc('mark_paid_out', { p_round: round.id }); await reload() }}>
           Sudah ditransfer, perbarui status
         </Action>
+      ) : (
+        <Link className="btn" to={`/pengurus/${id}/laporan`}>Export laporan</Link>
       )}
-      {round.paid_out_at && <Link className="btn" to={`/pengurus/${id}/laporan`}>Export laporan</Link>}
       {group.ended && <p className="ok">Arisan sudah selesai.</p>}
     </Page>
   )
