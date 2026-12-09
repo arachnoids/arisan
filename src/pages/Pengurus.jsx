@@ -514,12 +514,15 @@ export function Payments() {
 export function Draw() {
   const { id, data, error, reload } = useGroup()
   const [spinning, setSpinning] = useState(false)
+  const [rotation, setRotation] = useState(0)
+  const [spinList, setSpinList] = useState(null)
   if (!data) return <Loading error={error} />
   const { group, round, rounds, payments, nama } = data
   const members = data.members.filter((member) => member.status === 'aktif')
   const allMembers = data.members
   const winners = rounds.map((r) => r.winner_id)
-  const candidates = members.filter((m) => !winners.includes(m.user_id))
+  const liveCandidates = members.filter((m) => !winners.includes(m.user_id))
+  const candidates = spinList || liveCandidates
   const memberIds = new Set(members.map((member) => member.user_id))
   const lunas = payments.filter((p) => memberIds.has(p.user_id) && p.status === 'lunas').length
   const winner = allMembers.find((m) => m.user_id === round.winner_id)?.profiles
@@ -535,13 +538,23 @@ export function Draw() {
     { month: 'long', year: 'numeric' },
   )
 
-  async function draw() {
+    async function draw() {
+    setSpinList(candidates)
     setSpinning(true)
     try {
       await rpc('draw_winner', { p_round: round.id })
-      await new Promise((done) => setTimeout(done, 3000))
+      const fresh = await loadGroup(id)
+      const found = candidates.findIndex((m) => m.user_id === fresh.round.winner_id)
+      const index = found < 0 ? 0 : found
+      const size = 360 / candidates.length
+      const center = index * size + size / 2
+      setRotation(Math.ceil(rotation / 360) * 360 + 360 * 5 + (360 - center))
+      await new Promise((done) => setTimeout(done, 4200))
       await reload()
-    } finally { setSpinning(false) }
+    } finally {
+      setSpinning(false)
+      setSpinList(null)
+    }
   }
 
   if (spinning || round.status === 'berjalan') {
@@ -549,28 +562,36 @@ export function Draw() {
       <Page title="Random Generator" subtitle={meetingMonth}>
         <h1>{spinning ? 'Pengundian berlangsung' : 'Random Generator'}</h1>
         <p className="muted">{group.name}</p>
-        <div
-          className={`wheel${spinning ? ' spin' : ''}`}
-          style={wheelStops ? { background: `conic-gradient(${wheelStops})` } : undefined}
+                <div
+          className="wheel"
           aria-label={`Peserta undian: ${candidates.map((member) => member.profiles.full_name).join(', ')}`}
           role="img"
         >
+          <div
+            className="wheel-disc"
+            style={{
+              background: wheelStops ? `conic-gradient(${wheelStops})` : undefined,
+              transform: `rotate(${rotation}deg)`,
+              transition: spinning ? 'transform 4s cubic-bezier(0.17, 0.67, 0.12, 1)' : 'none',
+            }}
+          >
+            {candidates.map((member, index) => {
+              const angle = (2 * Math.PI * index) / candidates.length - Math.PI / 2 + Math.PI / candidates.length
+              const x = 50 + Math.cos(angle) * 32
+              const y = 50 + Math.sin(angle) * 32
+              const firstName = member.profiles.full_name.trim().split(/\s+/)[0]
+              return (
+                <span
+                  className="wheel-label"
+                  key={member.user_id}
+                  style={{ left: `${x}%`, top: `${y}%` }}
+                >
+                  {firstName}
+                </span>
+              )
+            })}
+          </div>
           <span className="wheel-pointer" />
-          {candidates.map((member, index) => {
-            const angle = (2 * Math.PI * index) / candidates.length - Math.PI / 2 + Math.PI / candidates.length
-            const x = 50 + Math.cos(angle) * 32
-            const y = 50 + Math.sin(angle) * 32
-            const firstName = member.profiles.full_name.trim().split(/\s+/)[0]
-            return (
-              <span
-                className="wheel-label"
-                key={member.user_id}
-                style={{ left: `${x}%`, top: `${y}%` }}
-              >
-                {firstName}
-              </span>
-            )
-          })}
           <span className="wheel-center">ARISAN</span>
         </div>
         <Card>
@@ -595,20 +616,35 @@ export function Draw() {
   }
 
   return (
-    <Page title="Hasil & Penyaluran Dana">
-      <h1>Pemenang arisan</h1>
-      <Card dark><h2>{nama(round.winner_id)}</h2><h2>{rupiah(round.pot)}</h2></Card>
-      <Card>
-        <Row label="Bank" value={winner?.bank_name} />
-        <Row label="Rekening" value={winner?.bank_account} />
-        <Row label="Status" value={round.paid_out_at ? 'Dana berhasil disalurkan' : 'Belum disalurkan'} />
+        <Page title="Hasil Pemenang" subtitle={meetingMonth}>
+      <h1>{round.paid_out_at ? 'Dana sudah disalurkan' : 'Pemenang arisan'}</h1>
+      <Card dark>
+        <span className="eyebrow">Pemenang periode ke-{round.number}</span>
+        <h1>{nama(round.winner_id)}</h1>
+        <div className="hero-amount">{rupiah(round.pot)}</div>
+        <span className="muted">{lunas} anggota × {rupiah(group.amount)}</span>
       </Card>
-      {!round.paid_out_at && (
+      <Card>
+        <h2>Hasil pengundian</h2>
+        <Row label="Kelompok" value={group.name} />
+        <Row label="Periode" value={meetingMonth} />
+        <Row label="Tanggal undian" value={tanggal(round.meeting_date)} />
+      </Card>
+      <Card>
+        <span className="badge lunas">Tersimpan</span>
+        <h2>Rekening pemenang</h2>
+        <Row label="Bank" value={winner?.bank_name || '-'} />
+        <Row label="Rekening" value={winner?.bank_account || '-'} />
+        <Row label="Status" value={round.paid_out_at ? 'Dana berhasil disalurkan' : 'Belum disalurkan'} />
+        <p className="muted">Tercatat dalam history pemenang dan transaksi.</p>
+      </Card>
+            {!round.paid_out_at ? (
         <Action onClick={async () => { await rpc('mark_paid_out', { p_round: round.id }); await reload() }}>
           Sudah ditransfer, perbarui status
         </Action>
+      ) : (
+        <Link className="btn" to={`/pengurus/${id}/laporan`}>Export laporan</Link>
       )}
-      {round.paid_out_at && <Link className="btn" to={`/pengurus/${id}/laporan`}>Export laporan</Link>}
       {group.ended && <p className="ok">Arisan sudah selesai.</p>}
     </Page>
   )
